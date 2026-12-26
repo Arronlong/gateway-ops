@@ -69,7 +69,7 @@ import { timeRangeLabel } from "@/lib/time-range"
 import { ChannelFormDialog } from "@/components/monitor/channel-form-dialog"
 import { ChannelUsageHistory } from "@/components/monitor/channel-usage-history"
 import { ChannelPelicanPanel } from "@/components/monitor/channel-pelican-panel"
-import { linkedStationsByChannel as buildLinkedStationsByChannel, relayAccountComparisonKey, relayComparisonsByChannel } from "@/lib/channel-relay-association"
+import { linkedStationsByChannel as buildLinkedStationsByChannel, linkedRelayRecentSamples, relayAccountComparisonKey, relayComparisonsByChannel } from "@/lib/channel-relay-association"
 import { RateChangeDot, RateTooltipBody } from "@/components/monitor/rate-change"
 import { LatencyStabilityLane } from "@/components/monitor/latency-stability-lane"
 import { ChannelConsumptionTrend } from "@/components/monitor/channel-consumption-trend"
@@ -762,7 +762,7 @@ export function ChannelCards({ usageRange = "today", latencyGranularity = "auto"
   const usageRangeLabel = timeRangeLabel(usageRange, usageRanges)
   const metrics = useChannelMetrics(usageRange)
   const displayBucketCount = viewMode === "list" ? 30 : 60
-  const recentVisible = channelSectionVisible(uiSettings, "recent") && (viewMode === "gallery" || visibleColumns.has("recent"))
+  const recentVisible = viewMode === "gallery" || visibleColumns.has("recent")
   const stabilityVisible = channelSectionVisible(uiSettings, "stability") && (viewMode === "gallery" || visibleColumns.has("stability"))
   const consumptionVisible = channelSectionVisible(uiSettings, "consumption_trend") && (viewMode === "gallery" || visibleColumns.has("consumption_trend"))
   const latencyTrends = useChannelLatencyTrends(recentLatencyLimit, true)
@@ -779,6 +779,9 @@ export function ChannelCards({ usageRange = "today", latencyGranularity = "auto"
   const latencyBucketsByChannel = useMemo(() => new Map((latencyBuckets.data ?? []).map((item) => [item.channel_id, item.buckets])), [latencyBuckets.data])
   const consumptionBucketsByChannel = useMemo(() => new Map((consumptionBuckets.data ?? []).map((item) => [item.channel_id, item.buckets])), [consumptionBuckets.data])
   const relayLinksByChannel = useMemo(() => relayComparisonsByChannel(associations.data), [associations.data])
+  const relayRecentSamplesByChannel = useMemo(() => new Map(Array.from(relayLinksByChannel, ([channelID, links]) => [
+    channelID, linkedRelayRecentSamples(links, relayRecentSamplesByAccount),
+  ])), [relayLinksByChannel, relayRecentSamplesByAccount])
   const healthScoreByChannel = useMemo(() => {
     const scores = new Map<number, ReturnType<typeof latencyHealthScore>>()
     for (const channel of channels ?? []) {
@@ -1328,7 +1331,7 @@ actions={<>
                 </div>
 
                 <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                  <RecentRequestMetrics samples={latencyByChannel.get(c.id) ?? []} loading={latencyTrends.loading} windowHours={uiSettings.recent_metrics_window_hours} sampleLimit={recentLatencyLimit} />
+                  <RecentRequestMetrics samples={latencyByChannel.get(c.id) ?? []} loading={latencyTrends.loading} windowHours={uiSettings.recent_metrics_window_hours} sampleLimit={recentLatencyLimit} relaySamples={relayRecentSamplesByChannel.get(c.id)} relayLoading={relayLatencyTrends.loading} />
                   <ChannelUsageHistory channel={c} range={usageRange} />
                 </div>
                 {channelSectionVisible(uiSettings, "recent") ? <LatencyStabilityLane
@@ -1495,7 +1498,7 @@ actions={<>
               {visibleColumns.has("balance") ? <div className="flex items-center justify-between gap-2 lg:block"><span className="text-[11px] text-muted-foreground lg:hidden">余额</span><span className={cn("font-mono text-sm font-semibold tabular-nums", balanceTone({ ...c, last_balance: currentBalance }))}>{metrics.loading && c.balance_mode === "manual" ? "读取中…" : c.balance_mode === "auto" ? <AccountBalance accounts={accounts} total={currentBalance} /> : money(currentBalance)}</span></div> : null}
               {visibleColumns.has("consumption") ? <div className="flex items-center justify-between gap-2 lg:block"><span className="text-[11px] text-muted-foreground lg:hidden">区间余额消耗</span><span className="font-mono text-sm font-semibold tabular-nums text-warning">{metrics.loading && !metric ? "读取中…" : money(metric?.consumption_amount)}</span></div> : null}
               {visibleColumns.has("usage_cost") ? <div className="flex items-center justify-between gap-2 lg:block"><span className="text-[11px] text-muted-foreground lg:hidden">区间调用消耗</span><span className="font-mono text-xs font-semibold tabular-nums" title={metric ? `渠道自身 usage/log · ${metric.usage_request_count} 次请求` : metrics.error ?? ""}>{metrics.loading && !metric ? "读取中…" : charge(metric?.usage_cost_amount)}</span></div> : null}
-              {channelSectionVisible(uiSettings, "recent") && visibleColumns.has("recent") ? <div className="min-w-0"><p className="mb-1 text-[11px] text-muted-foreground lg:hidden">最近调用</p><LatencyStabilityLane buckets={latencyBucketsByChannel.get(c.id) ?? []} recentSamples={(latencyByChannel.get(c.id) ?? []).slice(0, recentLatencyLimit)} loading={latencyBuckets.loading} layout="fill" compact granularity={latencyGranularity} relayLinks={relayLinksByChannel.get(c.id) ?? []} relayRecentSamplesByAccount={relayRecentSamplesByAccount} range={usageRange} bucketCount={displayBucketCount} emptyLabel={`${usageRangeLabel}暂无调用数据`} loadSamples={(bucket) => apiFetch<ChannelUsageSample[]>("/channels/" + c.id + "/latency-samples?start=" + encodeURIComponent(bucket.start) + "&end=" + encodeURIComponent(bucket.end) + "&limit=30")} /><RecentLatencyTitle samples={(latencyByChannel.get(c.id) ?? []).slice(0, recentLatencyLimit)} compact /><RecentRequestMetrics samples={latencyByChannel.get(c.id) ?? []} loading={latencyTrends.loading} windowHours={uiSettings.recent_metrics_window_hours} sampleLimit={recentLatencyLimit} /></div> : null}
+              {channelSectionVisible(uiSettings, "recent") && visibleColumns.has("recent") ? <div className="min-w-0"><p className="mb-1 text-[11px] text-muted-foreground lg:hidden">最近调用</p><LatencyStabilityLane buckets={latencyBucketsByChannel.get(c.id) ?? []} recentSamples={(latencyByChannel.get(c.id) ?? []).slice(0, recentLatencyLimit)} loading={latencyBuckets.loading} layout="fill" compact granularity={latencyGranularity} relayLinks={relayLinksByChannel.get(c.id) ?? []} relayRecentSamplesByAccount={relayRecentSamplesByAccount} range={usageRange} bucketCount={displayBucketCount} emptyLabel={`${usageRangeLabel}暂无调用数据`} loadSamples={(bucket) => apiFetch<ChannelUsageSample[]>("/channels/" + c.id + "/latency-samples?start=" + encodeURIComponent(bucket.start) + "&end=" + encodeURIComponent(bucket.end) + "&limit=30")} /><RecentLatencyTitle samples={(latencyByChannel.get(c.id) ?? []).slice(0, recentLatencyLimit)} compact /><RecentRequestMetrics samples={latencyByChannel.get(c.id) ?? []} loading={latencyTrends.loading} windowHours={uiSettings.recent_metrics_window_hours} sampleLimit={recentLatencyLimit} relaySamples={relayRecentSamplesByChannel.get(c.id)} relayLoading={relayLatencyTrends.loading} /></div> : null}
               {channelSectionVisible(uiSettings, "stability") && visibleColumns.has("stability") ? <div className="min-w-0"><p className="mb-1 text-[11px] text-muted-foreground lg:hidden">时间稳定性</p><LatencyStabilityLane buckets={latencyBucketsByChannel.get(c.id) ?? []} loading={latencyBuckets.loading} layout="fill" compact granularity={latencyGranularity} relayLinks={relayLinksByChannel.get(c.id) ?? []} range={usageRange} bucketCount={displayBucketCount} emptyLabel={`${usageRangeLabel}暂无调用数据`} loadSamples={(bucket) => apiFetch<ChannelUsageSample[]>("/channels/" + c.id + "/latency-samples?start=" + encodeURIComponent(bucket.start) + "&end=" + encodeURIComponent(bucket.end) + "&limit=30")} /></div> : null}
               {channelSectionVisible(uiSettings, "consumption_trend") && visibleColumns.has("consumption_trend") ? <div className="min-w-0"><p className="mb-1 text-[11px] text-muted-foreground lg:hidden">调用消耗趋势</p><ChannelConsumptionTrend buckets={consumptionBucketsByChannel.get(c.id) ?? []} loading={consumptionBuckets.loading} granularity={latencyGranularity} compact relayLinks={relayLinksByChannel.get(c.id) ?? []} range={usageRange} bucketCount={displayBucketCount} emptyLabel={`${usageRangeLabel}暂无消费数据`} /></div> : null}
               {visibleColumns.has("updated") ? <div className="flex items-center justify-between gap-2 text-xs lg:block"><span className="text-[11px] text-muted-foreground lg:hidden">上次更新</span><span className="text-muted-foreground" title={c.last_balance_at ?? c.updated_at}>{relativeTime(c.last_balance_at ?? c.updated_at)}</span></div> : null}

@@ -46,6 +46,16 @@ export function relayAccountComparisonKey(stationID: number, accountExternalID: 
   return `${stationID}:${accountExternalID}`
 }
 
+export function linkedRelayRecentSamples<T>(
+  links: readonly RelayCompareLink[] | undefined,
+  samplesByAccount: ReadonlyMap<string, readonly T[]>,
+) {
+  if (!links?.length) return undefined
+  return links.flatMap((link) => link.accounts.flatMap((account) => (
+    samplesByAccount.get(relayAccountComparisonKey(link.stationID, account.externalID)) ?? []
+  )))
+}
+
 /**
  * 按渠道聚合「已命中账号」的中转站关联，供渠道指标悬停时并排对照中转站数据。
  * 只收集 linked 且 external_id 大于 0 的记录，未关联的渠道不会出现在结果里。

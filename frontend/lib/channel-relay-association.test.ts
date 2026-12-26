@@ -1,7 +1,44 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 // @ts-expect-error Node 22 native TypeScript tests require the explicit .ts extension.
-import { associationValue, channelComparisonsByRelayAccount, linkedStationsByChannel, relayAccountComparisonKey, relayComparisonsByChannel } from "./channel-relay-association.ts"
+import { associationValue, channelComparisonsByRelayAccount, linkedStationsByChannel, linkedRelayRecentSamples, relayAccountComparisonKey, relayComparisonsByChannel } from "./channel-relay-association.ts"
+// @ts-expect-error Node 22 native TypeScript tests require the explicit .ts extension.
+import { recentRequestMetrics } from "./recent-request-metrics.ts"
+
+test("\u4e2d\u8f6c\u7ad9\u6307\u6807\u53ea\u7edf\u8ba1\u5df2\u5173\u8054\u8d26\u53f7\u7684\u6837\u672c", () => {
+  const link = {
+    channel_id: 10, channel_account_id: 100, channel_account_username: "channel@example.com",
+    relay_station_id: 1, relay_station_name: "Relay", relay_account_external_id: 42,
+    mode: "manual" as const, linked: true,
+  }
+  const links = relayComparisonsByChannel({ links: [
+    link,
+    { ...link, channel_account_id: 101 },
+    { ...link, relay_station_id: 2 },
+    { ...link, relay_station_id: 3, linked: false },
+  ] })
+  const now = Date.parse("2026-10-14T08:00:00Z")
+  const sample = (minutes: number, cache: number, output: number, duration: number) => ({
+    created_at: new Date(now - minutes * 60_000).toISOString(),
+    input_tokens: 100, cache_read_tokens: cache, output_tokens: output, duration_ms: duration,
+  })
+  const byAccount = new Map([
+    ["1:42", [sample(3, 100, 120, 4000), sample(61, 0, 600, 1000)]],
+    ["2:42", [sample(2, 0, 20, 1000)]],
+    ["2:43", [sample(1, 400, 400, 1000)]],
+    ["3:42", [sample(1, 400, 400, 1000)]],
+  ])
+
+  const samples = linkedRelayRecentSamples(links.get(10), byAccount)!
+  assert.equal(samples.length, 3)
+  const metrics = recentRequestMetrics(samples, now, 1, 2)
+  assert.equal(metrics.sampleCount, 2)
+  assert.equal(metrics.cacheHitRate, 1 / 3)
+  assert.equal(metrics.tps, 28)
+  assert.equal(recentRequestMetrics(samples, now, 1, 1).tps, 20)
+  assert.deepEqual(linkedRelayRecentSamples(links.get(10), new Map()), [])
+  assert.equal(linkedRelayRecentSamples(links.get(99), byAccount), undefined)
+})
 
 test("manual linked association uses the selected relay account", () => {
   assert.equal(
